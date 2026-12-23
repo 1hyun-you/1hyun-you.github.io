@@ -806,7 +806,7 @@ function calcStats(c, lvl, b, on){
   const rp = 1 + f('resPct')/100, bar = (g(13,14)+(t.ar||0)+f('res'))*rp - g(13,14), bmr = (g(15,16)+(t.mr||0)+f('res'))*rp - g(15,16);
   return { hp:g(0,1)+bhp, bhp, hpr:g(2,3), mp, bmp, mpr:res ? g(6,7) : 0, range:s[8], ad:bAD+bad, bad, ap,
     as:Math.min(2.5, s[11]*(1 + (s[12]*k + (t.as||0) + shAS + f('as'))/100)), ar:g(13,14)+bar, bar, mr:g(15,16)+bmr, bmr,
-    ms:(s[17] + (t.msFlat||0)) * (1 + ((t.msPct||0) + shMS + f('msPct'))/100), ah, uh:f('uh'), bh:f('bh'), ih:f('ih'), crit:Math.min(100, crit), ls:(t.ls||0)+f('ls'), leth:t.leth||0 };
+    ms:(s[17] + ((t.msFlat||0) + f('ms'))*(1+f('msAmp')/100)) * (1 + (((t.msPct||0) + shMS + f('msPct'))*(1+f('msAmp')/100) + f('msSelf'))/100), ah, uh:f('uh'), bh:f('bh'), ih:f('ih'), crit:Math.min(100, crit), ls:(t.ls||0)+f('ls'), leth:t.leth||0 };
 }
 /* 스킬 하나에 적용되는 가속: 공통 + 궁극기 또는 기본 스킬 + 이동 불가 효과 스킬 */
 const hasteFor = (st, q) => q.nh ? 0 : st.ah + (q.k==='R' ? st.uh : st.bh) + (q.cc ? st.ih : 0);

@@ -9,7 +9,7 @@ fx 키
   ah 스킬 가속 / uh 궁극기 가속 / bh 기본 스킬 가속 / ih 이동 불가 효과 스킬 가속 / ahL [[레벨, 가속]…]
   ahBad [기본값, 추가 공격력 계수(근접), (원거리)] / mp 마나 / apBmp·hpBmp 추가 마나 계수 / adMp 최대 마나 계수
   adBhp 추가 체력 계수 / adBase 기본 공격력 계수 / hpIt 아이템 체력 계수 / apRegen 기본 마나 재생 100%당 주문력
-  apMul 총 주문력 증가율 / ap 주문력 / crit 치명타 확률 / critBhp [추가 체력 100당 %, 최대 %] / msPct 이동 속도 %
+  apMul 총 주문력 증가율 / ap 주문력 / crit 치명타 확률 / critBhp [추가 체력 100당 %, 최대 %] / msPct 이동 속도 % / ms 이동 속도 / msAmp 추가 이동 속도 증폭 % / msSelf 증폭되지 않는 이동 속도 %
   hp 체력 / hpPct 최대 체력 % / res 방어력·마법 저항력 / resPct 방어력·마법 저항력 % / as 공격 속도 % / ls 생명력 흡수 % / jack [가속, 5종, 10종]
 """
 import os
@@ -119,10 +119,18 @@ def rune_fx(rid, t):
     if rid == "9103":
         a, n, h = f(rf"생명력 흡수가{N}% 증가.*횟수:{N}.*최대 체력이{N}증가")
         return {"ls": r4(a * n), "hp": h}
+    if rid == "8234":
+        a, b = f(rf"추가 이동 속도 효과가{N}% 증가하고 이동 속도를{N}% 추가로")
+        return {"msAmp": a, "msSelf": b}
+    if rid == "8304":
+        return {"ms": f(rf"신발 아이템으로 이동 속도가{N}증가")[0]}
+    if rid == "8345":
+        end, per, h = f(rf"시작 후{N}분까지{N}분마다.*최대 체력이 영구히{N}증가")
+        return {"hp": end // per * h}
     return None
 
 
-RUNES = ["8106", "9105", "8210", "8316", "8226", "8451", "8429", "9104", "9103"]
+RUNES = ["8106", "9105", "8210", "8316", "8226", "8451", "8429", "9104", "9103", "8234", "8304", "8345"]
 
 
 def enrich(items, runes, cache_dir=None, log=print):
