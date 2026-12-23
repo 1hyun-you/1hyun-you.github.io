@@ -757,7 +757,7 @@ function skDetail(champId, k){ return SK && SK.champs[champId] ? SK.champs[champ
    능력치 = 기본 + 레벨 성장 + 빌드 아이템 기본 능력치 + 능력치 파편 (아이템 고유 효과는 라바돈의 주문력 증가만 반영)
    스킬 = 랭크별 기본값 + 계수 × 해당 능력치 (대상 체력 비례 등 내 능력치로 못 구하는 값은 표시 안 함) */
 const CALC_ITEM = {'체력':'hp','공격력':'ad','주문력':'ap','방어력':'ar','마법 저항력':'mr','공격 속도':'as','치명타 확률':'crit','마나':'mp','스킬 가속':'ah','물리 관통력':'leth','생명력 흡수':'ls'};
-const RATIO_STAT = {'추가 공격력':'bad','공격력':'ad','주문력':'ap','추가 주문력':'ap','추가 체력':'bhp','최대 체력':'hp','추가 방어력':'bar','방어력':'ar','추가 마법 저항력':'bmr','마법 저항력':'mr','추가 마나':'bmp','최대 마나':'mp','물리 관통력':'leth'};
+const RATIO_STAT = {'추가 공격력':'bad','공격력':'ad','주문력':'ap','추가 주문력':'ap','추가 체력':'bhp','최대 체력':'hp','추가 방어력':'bar','방어력':'ar','추가 마법 저항력':'bmr','마법 저항력':'mr','이동 속도':'ms','추가 마나':'bmp','최대 마나':'mp','물리 관통력':'leth'};
 const hasRes = c => { const r = (c.res||'').trim(); return !!(r && r!=='없음' && c.s && c.s[4]>0); };
 function itemTotals(ids){
   const t = {};
@@ -791,39 +791,83 @@ function statCells(c, st, base){
   const cells = [['체력','hp',0],['체력 재생','hpr',2], ...(res ? [[res,'mp',0],[res+' 재생','mpr',2]] : []), ['공격력','ad',0],['주문력','ap',0],['공격 속도','as',3],['치명타 확률','crit',0,'%'],['방어력','ar',0],['마법 저항력','mr',0],['이동 속도','ms',0],['사거리','range',0],['스킬 가속','ah',0],['생명력 흡수','ls',0,'%']];
   return cells.map(([l,k,dp,u='']) => { const v = st[k]||0, d = base ? v - (base[k]||0) : 0; return `<div><span>${esc(l)}</span><b>${fmtN(v,dp)}${u}${d>0.04 ? `<small>+${fmtN(d,dp)}${u}</small>` : ''}</b></div>`; }).join('');
 }
+/* 수치 칸 하나 → 계산 자료. 형태: 기본값(랭크별·레벨별) + 계수들. 모르는 형태·능력치가 섞이면 null (추측 표시 안 함)
+   값 하나 = 숫자 또는 레벨별 표(배열: 18개, 직선이면 양 끝 2개). 결과 {h:[랭크별 {b:[값…], r:[[값, 능력치]…]}], u:'%'|''} */
+function parseCalc(text, lv){
+  const tabs = lv ? lv.split(';').map(t => t ? t.split(',').map(Number) : null) : []; let ti = 0, bad = false;
+  const NUM = '-?\\d[\\d.]*', RG = new RegExp(`^(${NUM})[~-](${NUM})$`);
+  const val = t => { t = t.trim(); if(RG.test(t)){ const x = tabs[ti++]; if(!x) bad = true; return x||0; } if(!/^-?\d[\d.]*$/.test(t)) bad = true; return parseFloat(t); };
+  const parts = []; let depth = 0, cur = '';
+  for(let i=0;i<text.length;i++){ const ch = text[i]; if(ch==='(') depth++; else if(ch===')') depth--; if(!depth && text.startsWith(' / ', i)){ parts.push(cur); cur = ''; i += 2; continue; } cur += ch; }
+  parts.push(cur);
+  let unit = null; const setU = u => { if(unit===null) unit = u; else if(unit!==u) bad = true; };
+  const rows = parts.map(seg => {
+    seg = seg.replace(/\(레벨에 (?:따라|비례)\)/, '').trim();
+    const heads = seg.replace(/\([^()]*\)/g, '').trim(), row = {b:[], r:[], rr:[]}; let m;
+    if(!heads) setU('');
+    else if((m = heads.match(/^(\S+?)(%?)$/))){ row.b.push(val(m[1])); setU(m[2]); }
+    else if((m = heads.match(/^(\S+?)% (공격력|추가 공격력|주문력)$/)) || (m = heads.match(/^(.+?)의 (\S+?)%$/)) && (m = [0, m[2], m[1]])){ const k = RATIO_STAT[m[2]]; if(!k) bad = true; row.r.push([val(m[1]), k, .01]); setU(''); }
+    else bad = true;
+    for(const g of seg.match(/\([^()]*\)/g)||[]){
+      const t = g.slice(1,-1).trim(); let q;
+      if((q = t.match(/^\+ (\S+) 레벨에 비례$/))){ row.b.push(val(q[1])); continue; }
+      if((q = t.match(/^\+ (.+?) 100당 (.+)%$/))){ setU('%'); q = [0, q[2], q[1]]; }
+      else if((q = t.match(/^\+ (.+?)% (.+)$/))) setU('');
+      else { bad = true; continue; }
+      const k = RATIO_STAT[q[2].trim()]; if(!k || q[1].includes('-') && !/\d-\d/.test(q[1])){ bad = true; continue; }
+      row.rr.push([q[1].split(' / ').map(val), k]);
+    }
+    return row;
+  });
+  if(bad || ti!==tabs.length) return null;
+  /* '10 / 20 / 30 (+ 50% 주문력)' = 계수가 마지막에 한 번만 붙음 → 모든 랭크 공통 */
+  const last = rows[rows.length-1], bare = r => !r.rr.length && r.b.length<=1;
+  const shared = rows.length>1 && rows.slice(0,-1).every(bare), n = Math.max(rows.length, ...(shared || rows.length===1 ? last.rr.map(x => x[0].length) : [1]));
+  if(!shared && rows.length>1 && rows.some(r => r.rr.some(x => x[0].length>1))) return null;
+  const h = [];
+  for(let i=0;i<n;i++){
+    const own = rows[Math.min(i, rows.length-1)], rs = shared || rows.length===1 ? last : own;
+    const extra = shared && own!==last ? last.b.slice(own.b.length ? 1 : 0) : [];
+    h.push({b:[...own.b, ...extra], r:[...own.r, ...rs.rr.map(([l,k]) => [l[Math.min(i, l.length-1)], k, .01])]});
+  }
+  if(!h.some(x => x.r.length || x.b.some(Array.isArray))) return null;
+  return {h, u:unit||''};
+}
 const CALCIFY = new Map();
 function calcify(key, tt){
   if(CALCIFY.has(key) && CALCIFY.get(key)[0]===tt) return CALCIFY.get(key)[1];
-  const out = tt.replace(/<span class="v">((?:[^<]|<span class="k\w+">[^<]*<\/span>)*)<\/span>/g, (all, inner) => {
-    const text = inner.replace(/<[^>]+>/g, '');
-    const m = text.match(/^\s*([\d.]+(?:\s*\/\s*[\d.]+)*)\s*((?:\(\+[^()]*\)\s*)+)$/); if(!m) return all;
-    const r = [];
-    for(const g of m[2].match(/\([^()]*\)/g)){
-      const q = g.match(/^\(\+\s*([\d.]+(?:\s*\/\s*[\d.]+)*)%\s*(.+?)\)$/); const key2 = q && RATIO_STAT[q[2].trim()];
-      if(!key2) return all;
-      r.push([q[1].split('/').map(x => parseFloat(x)/100), key2]);
-    }
-    return all + `<span class="calc" data-c='${JSON.stringify({b:m[1].split('/').map(parseFloat), r})}'></span>`;
+  const out = tt.replace(/<span class="v"(?: data-l="([^"]*)")?>((?:[^<]|<span class="k\w+">[^<]*<\/span>)*)<\/span>/g, (all, lv, inner) => {
+    const c = parseCalc(inner.replace(/<[^>]+>/g, ''), lv);
+    return c ? all.replace(/ data-l="[^"]*"/, '') + `<span class="calc" data-c='${JSON.stringify(c)}'></span>` : all;
   });
   CALCIFY.set(key, [tt, out]); return out;
 }
+/* 레벨별 표에서 현재 레벨 값 */
+const lvVal = (v, l) => !Array.isArray(v) ? v : v.length===2 ? v[0]+(v[1]-v[0])*(l-1)/17 : v[l-1];
 function cdCalcSpan(v){
   const m = String(v).match(/^([\d.]+(?:\s*\/\s*[\d.]+)*)초$/); if(!m) return '';
   return `<span class="calc" data-c='${JSON.stringify({cd:m[1].split('/').map(parseFloat)})}'></span>`;
 }
-const fmtC = v => v>=100 ? String(Math.round(v)) : String(Number(v.toFixed(1)));
+const fmtC = v => v>=100 ? String(Math.round(v)) : String(Number(v.toFixed(v<10 ? 2 : 1)));
 const joinR = a => a.every(x => x===a[0]) ? a[0] : a.join(' / ');
+function calcText(c, st, l){
+  if(c.cd) return st.ah>0 ? ` →\u00a0${joinR(c.cd.map(v => fmtC(v*100/(100+st.ah))))}초` : '';
+  const vals = c.h.map(x => fmtC(x.b.reduce((a,v) => a+lvVal(v,l), 0) + x.r.reduce((a,[v,k]) => a + lvVal(v,l)*.01*(st[k]||0), 0)));
+  return ` =\u00a0${joinR(vals)}${c.u}`;
+}
+const calcData = el => el.__c || (el.__c = JSON.parse(el.dataset.c));
 function fillCalc(root, st){
-  root.querySelectorAll('.calc').forEach(el => {
-    const c = el.__c || (el.__c = JSON.parse(el.dataset.c)); let out = '';
-    if(c.cd) out = st.ah>0 ? ` → ${joinR(c.cd.map(v => fmtC(v*100/(100+st.ah))))}초` : '';
-    else {
-      const n = Math.max(c.b.length, ...c.r.map(x => x[0].length)), vals = [];
-      for(let i=0; i<n; i++){ let v = c.b[Math.min(i, c.b.length-1)]; for(const [ps,k] of c.r) v += ps[Math.min(i, ps.length-1)] * (st[k]||0); vals.push(fmtC(v)); }
-      out = ` = ${joinR(vals)}`;
-    }
-    if(el.textContent!==out) el.textContent = out;
-  });
+  root.querySelectorAll('.calc').forEach(el => { const out = calcText(calcData(el), st, S.calc.lvl); if(el.textContent!==out) el.textContent = out; });
+}
+/* 레벨을 움직일 때 줄 수가 바뀌어 아래 내용이 밀리지 않도록, 1~18레벨 중 가장 긴 글자 기준 높이를 스킬 칸마다 미리 확보 */
+function reserveCalc(body, c, props){
+  const key = body.clientWidth+'|'+S.calc.items; if(body.__rk===key || !body.clientWidth || !body.querySelector('.calc')) return;
+  body.__rk = key;
+  const keep = S.calc.lvl, sts = [];
+  for(let l=1;l<=18;l++){ S.calc.lvl = l; sts.push(calcFor(c, props).st); } S.calc.lvl = keep;
+  const sec = [...body.querySelectorAll('.skd')]; sec.forEach(x => { x.style.minHeight = ''; });
+  body.querySelectorAll('.calc').forEach(el => { const d = calcData(el); let m = ''; sts.forEach((st,i) => { const t = calcText(d, st, i+1); if(t.length>m.length) m = t; }); el.textContent = m; });
+  const hs = sec.map(x => x.offsetHeight); sec.forEach((x,i) => { x.style.minHeight = hs[i]+'px'; });
 }
 function updateCalc(){
   const top = topSheet(); if(!top || top.kind!=='champ') return;
@@ -831,7 +875,7 @@ function updateCalc(){
   const {st, base} = calcFor(c, top.props);
   const lv = $('#calc-lv'); if(lv) lv.textContent = S.calc.lvl;
   const g = $('#cstats'); if(g) setHTML(g, statCells(c, st, base));
-  const body = topBody(); if(body) fillCalc(body, st);
+  const body = topBody(); if(body){ reserveCalc(body, c, top.props); fillCalc(body, st); }
 }
 /* 칼바람 보정: 능력치 보정(유리 초록·불리 빨강) + 스킬별 변경 */
 function aramHTML(c){
@@ -1910,7 +1954,7 @@ const SHEETS = {
       ${c.a?`<div class="csec">${aramHTML(c)}</div>`:''}
       ${c.sk.map(s=>skillBlock(c,s)).join('')}`;
     const anchor = p.k==='stats' ? '#sk-stats' : p.k ? '#sk-'+p.k : '';
-    return {title:'챔피언 정보', label:`${c.n} 정보`, top, body, anchor, after: root => fillCalc(root, st)};
+    return {title:'챔피언 정보', label:`${c.n} 정보`, top, body, anchor, after: root => { reserveCalc(root, c, p); fillCalc(root, st); }};
   },
   picker(){
     const P = S.picker, b = P && S.builds.get(P.bid); if(!b) return {title:'아이템 추가', body:''};

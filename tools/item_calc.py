@@ -59,6 +59,40 @@ def fetch(url, cache_dir, name):
     return json.loads(raw)
 
 
+# 레벨별 값 표: '1275~4000' 뒤에 눈에 안 보이는 표시로 1~18레벨 값을 붙여 두고, 마지막에 떼어 냄
+# (스킬은 skill_extra.attach가 data-l 속성으로 옮겨 앱이 현재 레벨 값을 계산, 아이템은 그냥 지움)
+MARK = re.compile("\ue000([^\ue001]*)\ue001")
+
+
+def lv_table(p):
+    """레벨별 조각 → 1~18레벨 값 18개"""
+    t = p["__type"]
+    if t == "ByCharLevelInterpolationCalculationPart":
+        a, b = float(p.get("mStartValue", 0)), float(p.get("mEndValue", 0))
+        if p.get("mScaleByStatProgressionMultiplier"):   # 기본 능력치 성장 곡선
+            return [a + (b - a) * i * (0.7025 + 0.0175 * i) / 17 for i in range(18)]
+        return [a + (b - a) * i / 17 for i in range(18)]
+    if t == "ByCharLevelFormulaCalculationPart":   # 칸 번호 = 레벨
+        vs = p.get("values") or []
+        if len(vs) < 19:
+            raise Fail("lvformula")
+        return [float(x) for x in vs[1:19]]
+    v, per = float(p.get("mLevel1Value", 0)), float(p.get("mInitialBonusPerLevel", 0))
+    bps, out = {b.get("mLevel", 0): b for b in p.get("mBreakpoints") or []}, [v]
+    for lv in range(2, 19):
+        b = bps.get(lv)
+        if b:
+            per = float(b.get("mBonusPerLevelAtAndAfter", 0))
+            v += float(b.get("mAdditionalBonusAtThisLevel", 0))
+        v += per
+        out.append(v)
+    return out
+
+
+def mark(tab):
+    return "\ue000" + ",".join(f"{x:.6g}" for x in tab) + "\ue001"
+
+
 class Item:
     def __init__(self, it):
         self.raw = it
@@ -110,22 +144,8 @@ class Item:
         if t == "AbilityResourceByCoefficientCalculationPart":
             f = p.get("mStatFormula")
             return 0.0, [(float(p.get("mCoefficient", 0)), "추가 마나" if f == 2 else "기본 마나" if f == 1 else "최대 마나")]
-        if t == "ByCharLevelFormulaCalculationPart":   # 레벨별 값 목록 (칸 번호 = 레벨)
-            vs = p.get("values") or []
-            if len(vs) < 19:
-                raise Fail("lvformula")
-            return ("lv", (float(vs[1]), float(vs[18]))), []
-        if t == "ByCharLevelBreakpointsCalculationPart":
-            v1 = float(p.get("mLevel1Value", 0))
-            v18, per = v1, float(p.get("mInitialBonusPerLevel", 0))
-            bps = {b.get("mLevel", 0): b for b in p.get("mBreakpoints") or []}
-            for lv in range(2, 19):
-                b = bps.get(lv)
-                if b:
-                    per = float(b.get("mBonusPerLevelAtAndAfter", 0))
-                    v18 += float(b.get("mAdditionalBonusAtThisLevel", 0))
-                v18 += per
-            return ("lv", (v1, v18)), []
+        if t in ("ByCharLevelFormulaCalculationPart", "ByCharLevelBreakpointsCalculationPart"):
+            return ("lv", lv_table(p)), []
         if t == "ProductOfSubPartsCalculationPart":
             a, ra = self.part(p["mPart1"])
             b, rb = self.part(p["mPart2"])
@@ -173,7 +193,7 @@ class Item:
             if p.get("__type") == "ByCharLevelInterpolationCalculationPart":
                 if lv:
                     raise Fail("lv2")
-                lv = (float(p.get("mStartValue", 0)), float(p.get("mEndValue", 0)))
+                lv = lv_table(p)
                 continue
             v, r = self.part(p)
             if isinstance(v, tuple):
@@ -193,8 +213,8 @@ class Item:
         prec = c.get("mPrecision")
         u = "%" if pct else ""
         if lv:
-            a, b = (lv[0] + base) * k, (lv[1] + base) * k
-            head = f"{num(a, prec)}~{num(b, prec)}{u}(레벨에 따라)"
+            tab = [(x + base) * k for x in lv]
+            head = f"{num(tab[0], prec)}~{num(tab[-1], prec)}{mark(tab)}{u}(레벨에 따라)"
         elif base or not ratios:
             head = f"{num(base * k, prec)}{u}"
         else:
@@ -287,7 +307,7 @@ def enrich(items, clean, fmt_value, cache_dir=None, log=print):
             fails[iid] = str(ex)
             continue
         if html:
-            it["d"] = html
+            it["d"] = MARK.sub("", html)
             done += 1
     log(f"[item_calc] 수치 채움 {done}개, 기존 유지 {len(fails)}개")
     return done

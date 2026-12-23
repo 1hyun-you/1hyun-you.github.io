@@ -184,6 +184,8 @@ if __name__ == "__main__":
     clean, fmt_value = ic._load_builder()
     sk = json.load(open(sk_path, encoding="utf-8"))
     n = sum(enrich(sk["champs"], clean, fmt_value, cache))
+    import skill_extra
+    n += skill_extra.enrich(sk["champs"], clean, fmt_value, cache)
     if n:
         sk_text = json.dumps(sk, ensure_ascii=False, separators=(",", ":"))
         open(sk_path, "w", encoding="utf-8").write(sk_text)

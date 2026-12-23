@@ -40,9 +40,9 @@ class XSpell(sc.Spell):
         """조각 → (고정값, {능력치: 계수})"""
         t = p.get("__type")
         if t == "ByCharLevelInterpolationCalculationPart":
-            return float(p.get("mStartValue" if lv == 1 else "mEndValue", 0)), {}
+            return ic.lv_table(p)[lv - 1], {}
         if t in ("ByCharLevelBreakpointsCalculationPart", "ByCharLevelFormulaCalculationPart"):
-            return float(self.part(p)[0][1][0 if lv == 1 else 1]), {}
+            return ic.lv_table(p)[lv - 1], {}
         if t == "StatBySubPartCalculationPart":
             v, r = self.ev(p["mSubpart"], lv)
             if r:
@@ -105,15 +105,20 @@ class XSpell(sc.Spell):
             prec = x.get("mPrecision", prec)
             n = x.get("mModifiedGameCalculation")
             x = n and (self.calc.get(n) or self.calc.get(ic.fnv(n)))
-        (a, ra), (b, rb) = self.calc_at(c, 1), self.calc_at(c, 18)
-        rng = lambda x, y, p: ic.num(x, p) if ic.num(x, p) == ic.num(y, p) else f"{ic.num(x, p)}~{ic.num(y, p)}"
-        head = rng(a, b, prec)
+        all_lv = [self.calc_at(c, lv) for lv in range(1, 19)]
+
+        def rng(tab, p):
+            lo, hi = ic.num(tab[0], p), ic.num(tab[-1], p)
+            return lo if max(tab) - min(tab) < 1e-9 else f"{lo}~{hi}{ic.mark(tab)}"
+        bases = [v for v, _ in all_lv]
+        head = rng(bases, prec)
         if "~" in head:
             head += "(레벨에 따라)"
-        tail = [(rng(ra[k] * 100, rb[k] * 100, 2), k) for k in ra]
-        if not (a or b) and len(tail) == 1:
+        ra, a = all_lv[0][1], any(bases)
+        tail = [(rng([r[k] * 100 for _, r in all_lv], 2), k) for k in ra]
+        if not a and len(tail) == 1:
             return f"{tail[0][1]}의 {tail[0][0]}%"
-        return " ".join(([head] if a or b or not tail else []) + [f"(+ {v}% {k})" for v, k in tail])
+        return " ".join(([head] if a or not tail else []) + [f"(+ {v}% {k})" for v, k in tail])
 
 
 ONE = re.compile(r"^(\d[\d.]*) \(\+ ([\d.]+)% ([^()]+)\)$")
@@ -190,6 +195,75 @@ def fill(s, sp, ranks, spells, crit, entries, clean, fmt_value):
     return h + (f' <span class="kl">(치명타 피해량 {ic.num(crit * 100)}% 기준)</span>' if any(crits) else "")
 
 
+VSPAN = re.compile(r'<span class="v">((?:[^<]|<span class="k\w+">[^<]*</span>)*)</span>')
+RANGE = re.compile("(\\d[\\d.]*)([~-])(-?\\d[\\d.]*)(?:\ue000([^\ue001]*)\ue001)?")
+
+
+def level_tables(sp, crit):
+    """스킬 하나의 모든 계산식·레벨별 조각에서 얻을 수 있는 1~18레벨 값 표"""
+    tabs = []
+
+    def walk(o, mult):
+        if isinstance(o, dict):
+            if str(o.get("__type", "")).startswith("ByCharLevel"):
+                try:
+                    t = ic.lv_table(o)
+                    tabs.extend([x * m for x in t] for m in {1.0, mult})
+                except (ic.Fail, KeyError, ValueError, TypeError):
+                    pass
+            for v in o.values():
+                walk(v, mult)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v, mult)
+    x = XSpell(sp, 1, crit)
+    for c in (sp.get("mSpellCalculations") or {}).values():
+        try:
+            m = x.ev(c["mMultiplier"], 1)[0] if c.get("mMultiplier") else 1.0
+        except Exception:
+            m = 1.0
+        walk(c, m)
+        try:
+            tabs.append([x.calc_at(c, lv)[0] for lv in range(1, 19)])
+        except Exception:
+            pass
+    tabs += [[v * 100 for v in t] for t in tabs]
+    return [t for t in tabs if max(t) - min(t) > 1e-9]
+
+
+def find_table(a, b, groups):
+    """'50-120 (레벨에 비례)'처럼 양 끝만 있는 값의 레벨별 표 찾기. 곡선이 갈리면 추측하지 않고 None"""
+    near = lambda x, y: abs(x - y) <= max(0.011, abs(y) * 0.002)
+    for tabs in groups:
+        hit = [t for t in tabs if near(t[0], a) and near(t[-1], b)]
+        if hit:
+            return hit[0] if all(near(x, y) for t in hit for x, y in zip(t, hit[0])) else None
+    return None
+
+
+def attach(html, groups):
+    """수치 칸마다 레벨별 값을 data-l 속성으로 옮김 (칸 안의 범위 순서대로 ';' 구분, 못 찾은 범위는 빈칸)"""
+    def one(m):
+        tabs = []
+
+        def rg(r):
+            if r[4] is not None:
+                tabs.append(r[4])
+            elif r[2] == "-" and "레벨" in m[1]:
+                t = find_table(float(r[1]), float(r[3]), groups)
+                tabs.append(",".join(f"{x:.6g}" for x in t) if t else "")
+            else:
+                tabs.append("")
+            return r[1] + r[2] + r[3]
+        inner = RANGE.sub(rg, m[1])
+        for i, t in enumerate(tabs):   # 직선이면 양 끝 값만
+            v = [float(x) for x in t.split(",")] if t else []
+            if v and all(abs(v[0] + (v[-1] - v[0]) * k / 17 - x) < 1e-3 * max(1, abs(x)) for k, x in enumerate(v)):
+                tabs[i] = f"{v[0]:g},{v[-1]:g}"
+        return '<span class="v"' + (' data-l="' + ";".join(tabs) + '"' if any(tabs) else "") + f">{inner}</span>"
+    return ic.MARK.sub("", VSPAN.sub(one, html))
+
+
 def enrich(skill_out, clean, fmt_value, cache_dir=None, log=print):
     try:
         st = ic.fetch(ic.URL_STR, cache_dir, "lol.stringtable.ko.json")
@@ -236,5 +310,13 @@ def enrich(skill_out, clean, fmt_value, cache_dir=None, log=print):
             if res:
                 s["x"] = "<br>".join(res)
                 n += 1
+        alls = [t for o in spells.values() for t in level_tables(o, crit)]
+        for s in sks:
+            i = "QWER".find(s.get("k"))
+            path = root.get("mCharacterPassiveSpell") if s.get("k") == "P" else paths[i] if 0 <= i < len(paths) else None
+            own = level_tables((b.get(path) or {}).get("mSpell") or {}, crit) if path else []
+            for f in ("tt", "x"):
+                if s.get(f):
+                    s[f] = attach(s[f], [own, alls])
     log(f"[skill_extra] 상세 수치 {n}개 스킬, 해석 못 해 뺀 문장 {fails}개")
     return n

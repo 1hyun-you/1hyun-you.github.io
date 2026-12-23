@@ -791,6 +791,9 @@ try:
 except Exception:
     cd_version = ""
 out["cdv"] = cd_version
+for sks in skill_out.values():   # 레벨별 값 표시가 남아 있으면 제거 (상세 수치 단계 실패 대비)
+    for s in sks:
+        s["tt"] = re.sub("\ue000[^\ue001]*\ue001", "", s.get("tt") or "")
 sk_text = json.dumps({"v": dd_version, "sv": facts_version, "champs": skill_out}, ensure_ascii=False, separators=(",", ":"))
 out["skrev"] = hashlib.md5(sk_text.encode("utf-8")).hexdigest()[:10]
 out["rev"] = hashlib.md5(json.dumps(out, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")).hexdigest()[:10]

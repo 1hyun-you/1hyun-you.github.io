@@ -19,6 +19,7 @@
   - `tools/build_data.py` = 패치 데이터·그림 생성, `tools/build_site.py` = 사이트 생성
   - `tools/item_calc.py` = 아이템 설명 세부 수치(CommunityDragon 게임 원본 계산식). build_data.py가 호출, 받기 실패·해석 실패 아이템은 기존 문구 유지. 단독 실행: `python3 tools/item_calc.py data.json [캐시폴더]`
   - `tools/skill_extra.py` = 스킬 상세 수치 줄(skills.json의 `x`, 화면 `.skx`). 범위: 소환수 능력치·치명타/적중 시 효과·최소/최대치와 조건. 미니언·몬스터·구조물, 사용 규칙·판정, 용어 설명은 사용자 요청으로 제외
+  - 레벨별 값: skills.json 수치 칸의 `data-l`(1~18레벨 값, 직선이면 양 끝 2개)을 앱 `parseCalc`·`calcText`가 현재 레벨·빌드 능력치로 계산해 `= 결과` 표시. `reserveCalc`가 레벨 조절 시 줄 밀림 방지
   - CommunityDragon(raw.communitydragon.org)은 사용자 계정 설정(기능 → 추가 허용 도메인)에 등록됨
   - `tests/` = Playwright 시험 묶음 (아래 6항)
 
