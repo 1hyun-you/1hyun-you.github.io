@@ -776,6 +776,13 @@ try:
 except Exception as ex:
     n_passive_calc = n_skill_calc = 0
     print(f"[skill_calc] 건너뜀: {ex}")
+# 스킬 상세 수치 줄 (소환수 능력치·치명타/적중 시 효과·최소/최대치와 조건)
+try:
+    import skill_extra
+    n_skill_extra = skill_extra.enrich(skill_out, clean, fmt_value, os.environ.get("ITEM_CALC_CACHE"))
+except Exception as ex:
+    n_skill_extra = 0
+    print(f"[skill_extra] 건너뜀: {ex}")
 # CommunityDragon 자료 버전 (예약 갱신에서 패치 번호가 같아도 수치가 바뀌었는지 비교하는 데 사용)
 try:
     import urllib.request
@@ -798,4 +805,5 @@ print(json.dumps({
     "runes": len(runes), "spells": len(spells), "skills_fully_resolved": resolved, "skills_partial": unresolved,
     "aram_champions": len(aram), "aram_source_patch": aram_src or "없음", "aram_untranslated": sorted(set(aram_missing)),
     "cd_version": cd_version or "없음", "item_numbers": n_item_calc, "passive_numbers": n_passive_calc, "skill_q_numbers": n_skill_calc,
+    "skill_extra": n_skill_extra,
 }, ensure_ascii=False))

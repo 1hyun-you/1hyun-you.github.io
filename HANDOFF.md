@@ -18,6 +18,7 @@
   - `site-src/` = manifest, sw.js(`__V__` 자리), 아이콘
   - `tools/build_data.py` = 패치 데이터·그림 생성, `tools/build_site.py` = 사이트 생성
   - `tools/item_calc.py` = 아이템 설명 세부 수치(CommunityDragon 게임 원본 계산식). build_data.py가 호출, 받기 실패·해석 실패 아이템은 기존 문구 유지. 단독 실행: `python3 tools/item_calc.py data.json [캐시폴더]`
+  - `tools/skill_extra.py` = 스킬 상세 수치 줄(skills.json의 `x`, 화면 `.skx`). 범위: 소환수 능력치·치명타/적중 시 효과·최소/최대치와 조건. 미니언·몬스터·구조물, 사용 규칙·판정, 용어 설명은 사용자 요청으로 제외
   - CommunityDragon(raw.communitydragon.org)은 사용자 계정 설정(기능 → 추가 허용 도메인)에 등록됨
   - `tests/` = Playwright 시험 묶음 (아래 6항)
 
@@ -31,7 +32,7 @@
 
 ## 4. 배포 절차 (앱 수정 후)
 1. `cd /home/claude/tem-tree && python3 tools/build_site.py . . /home/claude/1hyun-you.github.io` (출력 폴더 = 사이트 최상위, 앱은 그 안의 temtree/에 생성)
-2. `cd /home/claude/1hyun-you.github.io && git add -A && git commit --amend --date=now -m "템트리 노트 설치형 앱" && git push -f origin main` (커밋 표기 줄은 세션 안내에 따름, 작성자 `1hyun-you <1hyun-you@users.noreply.github.com>`)
+2. **main에는 다른 앱 폴더(field, field-preview, dev, .github)도 있음 → temtree/만 교체.** 임시 폴더에 생성 후 temtree/ 내용만 최신 main 복제본에 복사(manifest.webmanifest의 `id`는 게시본 `/temtree/` 유지), `git add temtree` → 일반 커밋 → `git push origin HEAD:main`. 강제 푸시·`git add -A` 금지
 3. app 가지에 `index.html`(및 바꾼 원본) 커밋 후 `git push origin app`
 4. `gh api repos/1hyun-you/1hyun-you.github.io/actions/runs`로 최신 실행이 success인지 확인 (가끔 GitHub 대기열에서 10~20분 걸림)
 5. 사용자 안내: 폰 앱을 완전히 닫았다 다시 열면 새 버전 (sw.js가 화면을 네트워크 우선으로 받음)
@@ -73,4 +74,5 @@
 - GitHub 토큰은 사용자가 앱에만 입력(기기 localStorage). 채팅으로 받지 말 것
 - 사용자 이메일을 외부로 보내지 말 것
 - Claude 페이지는 동결 상태: 게시·데이터 갱신 금지 (사용자가 다시 요청할 때만)
+- 예약 작업(금요일)은 사용자가 끔(요청 시 수동 갱신). 다시 켜려면 지침을 temtree/만 교체하도록 먼저 수정할 것
 - 예약 작업은 main만 덮어씀 → app 가지의 tools/·site-src/·index.html을 바꾸면 다음 주 갱신부터 반영됨

@@ -426,6 +426,7 @@ button.tn:active{background:var(--surface-2)}
 .skd h3{font-size:15px;font-weight:500;line-height:1.35}
 .skd-r{display:flex;gap:14px;align-items:flex-start}
 .skd-r .desc{flex:1;min-width:0}
+.desc.skx{font-size:12.5px;line-height:1.6;color:var(--muted);margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
 .sico{position:relative;flex:none;line-height:0}
 .sico .ico{border-radius:3px;box-shadow:0 0 0 1px color-mix(in srgb,var(--gold) 70%,transparent)}
 .kbox{position:absolute;right:0;bottom:0;min-width:20px;height:20px;padding:0 4px;display:grid;place-items:center;font:500 12px/1 var(--f-body);color:#fff;background:rgba(8,12,16,.74);border-radius:4px 0 3px 0}
@@ -846,7 +847,8 @@ function skillBlock(c, s){
   const d = skDetail(c.id, s.k);
   const meta = d && d.meta && d.meta.length ? `<div class="skm">${d.meta.map(([l,v])=>`<div>${esc(l)}: ${esc(v)}${l==='재사용 대기시간'?cdCalcSpan(v):''}</div>`).join('')}</div>` : '';
   const desc = !SK ? '<div class="none">세부 수치를 불러오는 중…</div>' : d && d.tt ? `<div class="desc">${calcify(c.id+s.k, d.tt)}</div>` : '<div class="none">세부 정보가 없습니다</div>';
-  return `<section class="skd" id="sk-${s.k}"><h3>${esc(s.n)}</h3>${meta ? `<div class="skd-r">${skIco(s,60)}${meta}</div>${desc}` : `<div class="skd-r">${skIco(s,60)}${desc}</div>`}</section>`;
+  const extra = d && d.x ? `<div class="desc skx">${calcify(c.id+s.k+'x', d.x)}</div>` : '';
+  return `<section class="skd" id="sk-${s.k}"><h3>${esc(s.n)}</h3>${meta ? `<div class="skd-r">${skIco(s,60)}${meta}</div>${desc}` : `<div class="skd-r">${skIco(s,60)}${desc}</div>`}${extra}</section>`;
 }
 
 /* ------------------------------------------------------------ 빌드 모델 */

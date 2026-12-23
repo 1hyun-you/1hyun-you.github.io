@@ -117,12 +117,12 @@ class Item:
             return ("lv", (float(vs[1]), float(vs[18]))), []
         if t == "ByCharLevelBreakpointsCalculationPart":
             v1 = float(p.get("mLevel1Value", 0))
-            v18, per = v1, 0.0
+            v18, per = v1, float(p.get("mInitialBonusPerLevel", 0))
             bps = {b.get("mLevel", 0): b for b in p.get("mBreakpoints") or []}
             for lv in range(2, 19):
                 b = bps.get(lv)
                 if b:
-                    per = float(b.get("mBonusPerLevelAtAndAfter", per))
+                    per = float(b.get("mBonusPerLevelAtAndAfter", 0))
                     v18 += float(b.get("mAdditionalBonusAtThisLevel", 0))
                 v18 += per
             return ("lv", (v1, v18)), []
