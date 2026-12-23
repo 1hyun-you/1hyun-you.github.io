@@ -414,6 +414,7 @@ button.tn:active{background:var(--surface-2)}
 .aab-sp{flex:none;width:28px}
 .cstats{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .cstats>div{background:var(--surface);padding:7px 12px;display:flex;flex-direction:column;min-width:0}
+.cstats>div:last-child:nth-child(odd){grid-column:1/-1}
 .cstats span{font-size:12px;color:var(--muted)}
 .cstats b small{margin-left:5px;font-size:11.5px;font-weight:500;color:var(--ok)}
 .calc{color:var(--gold)}
@@ -630,7 +631,7 @@ const S = {
   sync:'loading', db:null, readonly:false, offline: navigator.onLine === false,
   views:[{name:'home'}], tab:'builds', q:'', role:'all',
   edit:false, panel:null, lastRune:'', picker:null, sheets:[], dirty:new Set(), treeOpen:false,
-  mainDirty:false, localPending:[], toastFn:null, calc:{lvl:11, items:true}, popAt:null, rev:0,
+  mainDirty:false, localPending:[], toastFn:null, calc:{lvl:11, items:true, runes:true}, popAt:null, rev:0,
 };
 const timers = {}, chains = {};
 
@@ -754,9 +755,9 @@ function loadSkills(){
 }
 function skDetail(champId, k){ return SK && SK.champs[champId] ? SK.champs[champId].find(x=>x.k===k) : null; }
 /* ------------------------------------------------------------ [계산기] 레벨·빌드 아이템 기준 최종 능력치와 스킬 계산값
-   능력치 = 기본 + 레벨 성장 + 빌드 아이템 기본 능력치 + 능력치 파편 (아이템 고유 효과는 라바돈의 주문력 증가만 반영)
+   능력치 = 기본 + 레벨 성장 + 빌드 아이템(기본 능력치·고유 효과) + 룬(파편 포함)
    스킬 = 랭크별 기본값 + 계수 × 해당 능력치 (대상 체력 비례 등 내 능력치로 못 구하는 값은 표시 안 함) */
-const CALC_ITEM = {'체력':'hp','공격력':'ad','주문력':'ap','방어력':'ar','마법 저항력':'mr','공격 속도':'as','치명타 확률':'crit','마나':'mp','스킬 가속':'ah','물리 관통력':'leth','생명력 흡수':'ls'};
+const CALC_ITEM = {'체력':'hp','공격력':'ad','주문력':'ap','방어력':'ar','마법 저항력':'mr','공격 속도':'as','치명타 확률':'crit','마나':'mp','스킬 가속':'ah','물리 관통력':'leth','생명력 흡수':'ls','기본 마나 재생':'mreg'};
 const RATIO_STAT = {'추가 공격력':'bad','공격력':'ad','주문력':'ap','추가 주문력':'ap','추가 체력':'bhp','최대 체력':'hp','추가 방어력':'bar','방어력':'ar','추가 마법 저항력':'bmr','마법 저항력':'mr','이동 속도':'ms','추가 마나':'bmp','최대 마나':'mp','물리 관통력':'leth'};
 const hasRes = c => { const r = (c.res||'').trim(); return !!(r && r!=='없음' && c.s && c.s[4]>0); };
 function itemTotals(ids){
@@ -769,27 +770,56 @@ function itemTotals(ids){
       if(name==='이동 속도'){ if(m[3]) t.msPct = (t.msPct||0)+v; else t.msFlat = (t.msFlat||0)+v; continue; }
       const k = CALC_ITEM[name]; if(k) t[k] = (t[k]||0)+v;
     }
-    const am = String(it.d||'').match(/총 <span class="k\w+">주문력이 (\d+)%/); if(am) t.apMul = (t.apMul||0) + (+am[1])/100;
   }
   return t;
 }
-function calcStats(c, lvl, b){
-  const s = c.s, k = (lvl-1)*(0.7025+0.0175*(lvl-1)), g = (bi,gi) => s[bi] + (gi<0 ? 0 : s[gi])*k;
-  const t = b ? itemTotals(b.it) : {};
-  let adapt = 0, shHP = 0, shAS = 0, shAH = 0, shMS = 0;
-  if(b) for(const id of b.runes.sh){ if(id==='5008') adapt++; else if(id==='5011') shHP += 65; else if(id==='5001') shHP += 10 + 170*(lvl-1)/17; else if(id==='5005') shAS += 10; else if(id==='5007') shAH += 8; else if(id==='5010') shMS += 2; }
-  const iAD = t.ad||0, iAP = t.ap||0, toAP = iAP>iAD || (iAP===iAD && ['Mage','Support'].includes(c.tags[0]));
-  const bad = iAD + (toAP ? 0 : 5.4*adapt), ap = (iAP + (toAP ? 9*adapt : 0)) * (1 + (t.apMul||0)), bhp = (t.hp||0) + shHP, res = hasRes(c);
-  return { hp:g(0,1)+bhp, bhp, hpr:g(2,3), mp:res ? g(4,5)+(t.mp||0) : 0, bmp:t.mp||0, mpr:res ? g(6,7) : 0, range:s[8], ad:g(9,10)+bad, bad, ap,
-    as:Math.min(2.5, s[11]*(1 + (s[12]*k + (t.as||0) + shAS)/100)), ar:g(13,14)+(t.ar||0), bar:t.ar||0, mr:g(15,16)+(t.mr||0), bmr:t.mr||0,
-    ms:(s[17] + (t.msFlat||0)) * (1 + ((t.msPct||0) + shMS)/100), ah:(t.ah||0) + shAH, crit:Math.min(100, t.crit||0), ls:t.ls||0, leth:t.leth||0 };
+/* 아이템·룬 고유 효과 합산 (fx = tools/effects.py가 만든 값, 중첩 효과는 최대 중첩). 칼바람 전용판(12xxxx)은 원래 아이템 효과를 따름 */
+function sumFx(list){
+  const f = {}; for(const fx of list) if(fx) for(const k in fx){ const v = fx[k]; if(Array.isArray(v)) (f[k] = f[k]||[]).push(v); else f[k] = (f[k]||0)+v; }
+  return f;
 }
-function calcFor(c, p){ const b = p.bid && S.calc.items ? S.builds.get(p.bid) : null; return {st: calcStats(c, S.calc.lvl, b), base: b ? calcStats(c, S.calc.lvl, null) : null}; }
+const itemFx = ids => { const seen = new Set(), out = [];
+  for(const id of ids){ const k = id.length===6 && id.startsWith('12') ? id.slice(2) : id, it = IX.item[k] || IX.item[id]; if(!it || !it.fx || seen.has(k)) continue; seen.add(k); out.push(it.fx); }
+  return sumFx(out); };
+const statKinds = ids => { const k = new Set(); for(const id of ids) for(const l of (IX.item[id]||{st:[]}).st){ const n = String(l).replace(/\s*[+\-]?[\d.,]+%?$/, ''); if(n && !/골드/.test(n)) k.add(n); } return k.size; };
+/* on = {it: 아이템 적용, ru: 룬·파편 적용} */
+function calcStats(c, lvl, b, on){
+  const s = c.s, k = (lvl-1)*(0.7025+0.0175*(lvl-1)), g = (bi,gi) => s[bi] + (gi<0 ? 0 : s[gi])*k;
+  const useI = !!(b && on && on.it), useR = !!(b && on && on.ru);
+  const t = useI ? itemTotals(b.it) : {}, fi = useI ? itemFx(b.it) : {};
+  const fr = useR ? sumFx([...new Set([...b.runes.pr, ...b.runes.sr])].map(id => (IX.rune[id]||{}).fx)) : {};
+  const f = n => (fi[n]||0) + (fr[n]||0), res = hasRes(c), mana = res && c.res.trim()==='마나';
+  let adapt = 0, shHP = 0, shAS = 0, shAH = 0, shMS = 0;   /* adapt = 적응형 능력치 (1당 주문력 1 또는 공격력 0.6) */
+  if(useR) for(const id of b.runes.sh){ if(id==='5008') adapt += 9; else if(id==='5011') shHP += 65; else if(id==='5001') shHP += 10 + 170*(lvl-1)/17; else if(id==='5005') shAS += 10; else if(id==='5007') shAH += 8; else if(id==='5010') shMS += 2; }
+  let ah = (t.ah||0) + shAH + f('ah');
+  for(const l of fr.ahL||[]) for(const [at,v] of l) if(lvl>=at) ah += v;
+  if(fr.jack && useI){ const n = statKinds(b.it), [a,x5,x10] = fr.jack[0]; ah += a*n; adapt += n>=10 ? x10 : n>=5 ? x5 : 0; }
+  const bmp = (t.mp||0) + (mana ? f('mp') : 0), mp = res ? g(4,5)+(mana ? bmp : t.mp||0) : 0;
+  let bhp = (t.hp||0)*(1+f('hpIt')) + shHP + f('hp') + (mana ? bmp*f('hpBmp') : 0);
+  bhp += (g(0,1)+bhp)*f('hpPct')/100;
+  const bAD = g(9,10), iAD = (t.ad||0) + bAD*f('adBase') + bhp*f('adBhp') + (mana ? mp*f('adMp') : 0);
+  const iAP = (t.ap||0) + f('ap') + (mana ? bmp*f('apBmp') : 0) + f('apRegen')*(t.mreg||0)/100;
+  const toAP = iAP>iAD || (iAP===iAD && ['Mage','Support'].includes(c.tags[0]));
+  const bad = iAD + (toAP ? 0 : .6*adapt), ap = (iAP + (toAP ? adapt : 0)) * (1 + f('apMul'));
+  for(const [x,me,ra] of fi.ahBad||[]) ah += x + (s[8]>325 ? ra : me)*bad;
+  let crit = (t.crit||0) + f('crit'); for(const [per,cap] of fi.critBhp||[]) crit += Math.min(cap, per*bhp/100);
+  const rp = 1 + f('resPct')/100, bar = (g(13,14)+(t.ar||0)+f('res'))*rp - g(13,14), bmr = (g(15,16)+(t.mr||0)+f('res'))*rp - g(15,16);
+  return { hp:g(0,1)+bhp, bhp, hpr:g(2,3), mp, bmp, mpr:res ? g(6,7) : 0, range:s[8], ad:bAD+bad, bad, ap,
+    as:Math.min(2.5, s[11]*(1 + (s[12]*k + (t.as||0) + shAS + f('as'))/100)), ar:g(13,14)+bar, bar, mr:g(15,16)+bmr, bmr,
+    ms:(s[17] + (t.msFlat||0)) * (1 + ((t.msPct||0) + shMS + f('msPct'))/100), ah, uh:f('uh'), bh:f('bh'), ih:f('ih'), crit:Math.min(100, crit), ls:(t.ls||0)+f('ls'), leth:t.leth||0 };
+}
+/* 스킬 하나에 적용되는 가속: 공통 + 궁극기 또는 기본 스킬 + 이동 불가 효과 스킬 */
+const hasteFor = (st, q) => q.nh ? 0 : st.ah + (q.k==='R' ? st.uh : st.bh) + (q.cc ? st.ih : 0);
+function calcFor(c, p){
+  const b = p.bid ? S.builds.get(p.bid) : null, on = {it:S.calc.items, ru:S.calc.runes}, any = b && (on.it || on.ru);
+  return {st: calcStats(c, S.calc.lvl, b, on), base: any ? calcStats(c, S.calc.lvl, null) : null};
+}
 const fmtN = (v, dp) => { const r = Number(v.toFixed(dp)); return dp===0 ? fmtGold(r) : String(r); };
 function statCells(c, st, base){
   const res = hasRes(c) ? c.res.trim() : '';
-  const cells = [['체력','hp',0],['체력 재생','hpr',2], ...(res ? [[res,'mp',0],[res+' 재생','mpr',2]] : []), ['공격력','ad',0],['주문력','ap',0],['공격 속도','as',3],['치명타 확률','crit',0,'%'],['방어력','ar',0],['마법 저항력','mr',0],['이동 속도','ms',0],['사거리','range',0],['스킬 가속','ah',0],['생명력 흡수','ls',0,'%']];
-  return cells.map(([l,k,dp,u='']) => { const v = st[k]||0, d = base ? v - (base[k]||0) : 0; return `<div><span>${esc(l)}</span><b>${fmtN(v,dp)}${u}${d>0.04 ? `<small>+${fmtN(d,dp)}${u}</small>` : ''}</b></div>`; }).join('');
+  const cells = [['체력','hp',0],['체력 재생','hpr',2], ...(res ? [[res,'mp',0],[res+' 재생','mpr',2]] : []), ['공격력','ad',0],['주문력','ap',0],['공격 속도','as',3],['치명타 확률','crit',0,'%'],['방어력','ar',0],['마법 저항력','mr',0],['이동 속도','ms',0],['사거리','range',0],['스킬 가속','ah',0],['생명력 흡수','ls',0,'%'],
+    ...[['궁극기 추가 가속','uh',0],['기본 스킬 추가 가속','bh',0],['이동 불가 스킬 추가 가속','ih',0]].filter(x => st[x[1]]>0)];
+  return cells.map(([l,k,dp,u='']) => { const v = st[k]||0, d = base && !/^[ubi]h$/.test(k) ? v - (base[k]||0) : 0; return `<div><span>${esc(l)}</span><b>${fmtN(v,dp)}${u}${d>0.04 ? `<small>+${fmtN(d,dp)}${u}</small>` : ''}</b></div>`; }).join('');
 }
 /* 수치 칸 하나 → 계산 자료. 형태: 기본값(랭크별·레벨별) + 계수들. 모르는 형태·능력치가 섞이면 null (추측 표시 안 함)
    값 하나 = 숫자 또는 레벨별 표(배열: 18개, 직선이면 양 끝 2개). 결과 {h:[랭크별 {b:[값…], r:[[값, 능력치]…]}], u:'%'|''} */
@@ -844,14 +874,14 @@ function calcify(key, tt){
 }
 /* 레벨별 표에서 현재 레벨 값 */
 const lvVal = (v, l) => !Array.isArray(v) ? v : v.length===2 ? v[0]+(v[1]-v[0])*(l-1)/17 : v[l-1];
-function cdCalcSpan(v){
+function cdCalcSpan(v, s, d){
   const m = String(v).match(/^([\d.]+(?:\s*\/\s*[\d.]+)*)초$/); if(!m) return '';
-  return `<span class="calc" data-c='${JSON.stringify({cd:m[1].split('/').map(parseFloat)})}'></span>`;
+  return `<span class="calc" data-c='${JSON.stringify({cd:m[1].split('/').map(parseFloat), k:s.k, cc:d.cc||0, nh:d.nh||0})}'></span>`;
 }
 const fmtC = v => v>=100 ? String(Math.round(v)) : String(Number(v.toFixed(v<10 ? 2 : 1)));
 const joinR = a => a.every(x => x===a[0]) ? a[0] : a.join(' / ');
 function calcText(c, st, l){
-  if(c.cd) return st.ah>0 ? ` →\u00a0${joinR(c.cd.map(v => fmtC(v*100/(100+st.ah))))}초` : '';
+  if(c.cd){ const h = hasteFor(st, c); return h>0 ? ` →\u00a0${joinR(c.cd.map(v => fmtC(v*100/(100+h))))}초` : ''; }
   const vals = c.h.map(x => fmtC(x.b.reduce((a,v) => a+lvVal(v,l), 0) + x.r.reduce((a,[v,k]) => a + lvVal(v,l)*.01*(st[k]||0), 0)));
   return ` =\u00a0${joinR(vals)}${c.u}`;
 }
@@ -861,7 +891,7 @@ function fillCalc(root, st){
 }
 /* 레벨을 움직일 때 줄 수가 바뀌어 아래 내용이 밀리지 않도록, 1~18레벨 중 가장 긴 글자 기준 높이를 스킬 칸마다 미리 확보 */
 function reserveCalc(body, c, props){
-  const key = body.clientWidth+'|'+S.calc.items; if(body.__rk===key || !body.clientWidth || !body.querySelector('.calc')) return;
+  const key = body.clientWidth+'|'+S.calc.items+'|'+S.calc.runes; if(body.__rk===key || !body.clientWidth || !body.querySelector('.calc')) return;
   body.__rk = key;
   const keep = S.calc.lvl, sts = [];
   for(let l=1;l<=18;l++){ S.calc.lvl = l; sts.push(calcFor(c, props).st); } S.calc.lvl = keep;
@@ -889,7 +919,7 @@ const skIco = (s, px) => `<span class="sico">${ico(s.ss||'skills',s.i,px)}<span 
 /* 스킬 한 칸 (베이스 앱 배치): 스킬명 → 그림 + 범위·비용·재사용 대기시간 → 설명. 패시브는 그림 오른쪽에 설명 */
 function skillBlock(c, s){
   const d = skDetail(c.id, s.k);
-  const meta = d && d.meta && d.meta.length ? `<div class="skm">${d.meta.map(([l,v])=>`<div>${esc(l)}: ${esc(v)}${l==='재사용 대기시간'?cdCalcSpan(v):''}</div>`).join('')}</div>` : '';
+  const meta = d && d.meta && d.meta.length ? `<div class="skm">${d.meta.map(([l,v])=>`<div>${esc(l)}: ${esc(v)}${l==='재사용 대기시간'?cdCalcSpan(v, s, d):''}</div>`).join('')}</div>` : '';
   const desc = !SK ? '<div class="none">세부 수치를 불러오는 중…</div>' : d && d.tt ? `<div class="desc">${calcify(c.id+s.k, d.tt)}</div>` : '<div class="none">세부 정보가 없습니다</div>';
   const extra = d && d.x ? `<div class="desc skx">${calcify(c.id+s.k+'x', d.x)}</div>` : '';
   return `<section class="skd" id="sk-${s.k}"><h3>${esc(s.n)}</h3>${meta ? `<div class="skd-r">${skIco(s,60)}${meta}</div>${desc}` : `<div class="skd-r">${skIco(s,60)}${desc}</div>`}${extra}</section>`;
@@ -1948,9 +1978,9 @@ const SHEETS = {
     const bb = p.bid && S.builds.get(p.bid);
     const {st, base} = calcFor(c, p);
     const top = `<div class="jump" role="navigation" aria-label="바로 가기"><button class="txt" data-act="jump" data-to="sk-stats">능력치</button>${c.sk.map(s=>`<button class="${p.max===s.k?'mxk':''}" data-act="jump" data-to="sk-${s.k}" aria-label="${SKEY(s.k)} ${esc(s.n)}">${skIco(s,30)}</button>`).join('')}</div>
-      <div class="calc-row"><label class="lv" for="calc-lvl">레벨 <b id="calc-lv">${S.calc.lvl}</b></label><input id="calc-lvl" type="range" min="1" max="18" step="1" value="${S.calc.lvl}">${bb?`<button class="chip sm" data-act="calc-items" aria-pressed="${S.calc.items}">빌드 아이템</button>`:''}</div>`;
+      <div class="calc-row"><label class="lv" for="calc-lvl">레벨 <b id="calc-lv">${S.calc.lvl}</b></label><input id="calc-lvl" type="range" min="1" max="18" step="1" value="${S.calc.lvl}">${bb?`<button class="chip sm" data-act="calc-items" aria-pressed="${S.calc.items}" aria-label="빌드 아이템 적용">아이템</button><button class="chip sm" data-act="calc-runes" aria-pressed="${S.calc.runes}" aria-label="빌드 룬 적용">룬</button>`:''}</div>`;
     const body = `<div class="idet">${champIco(c,64)}<div style="min-width:0"><h3>${esc(c.n)}</h3><div class="small muted">${esc(c.t)}</div></div></div>
-      <div id="sk-stats" class="csec"><div class="sec-h">능력치</div><div class="cstats" id="cstats">${statCells(c, st, base)}</div>${bb?'<div class="foot-note">빌드 아이템 기본 능력치와 파편 합산 · 아이템 고유 효과 제외</div>':''}</div>
+      <div id="sk-stats" class="csec"><div class="sec-h">능력치</div><div class="cstats" id="cstats">${statCells(c, st, base)}</div>${bb?'<div class="foot-note">최대 중첩 기준 · 전투 중 일시 효과 제외</div>':''}</div>
       ${c.a?`<div class="csec">${aramHTML(c)}</div>`:''}
       ${c.sk.map(s=>skillBlock(c,s)).join('')}`;
     const anchor = p.k==='stats' ? '#sk-stats' : p.k ? '#sk-'+p.k : '';
@@ -2267,6 +2297,7 @@ const ACT = {
   /* 챔피언 정보 (초상화·선마·스킬 목록 어디서 눌러도 같은 창) */
   'champ-info'(el){ const b=curBuild(); const champ=el.dataset.champ || (b&&b.champ); if(!champ) return; loadSkills(); openSheet('champ',{champ, k:el.dataset.k||'', max: b&&b.champ===champ ? b.max : '', bid: b&&b.champ===champ ? b.id : ''}); },
   'calc-items'(el){ buzz(6); S.calc.items = !S.calc.items; el.setAttribute('aria-pressed', S.calc.items); uiSet('citems', S.calc.items); updateCalc(); },
+  'calc-runes'(el){ buzz(6); S.calc.runes = !S.calc.runes; el.setAttribute('aria-pressed', S.calc.runes); uiSet('crunes', S.calc.runes); updateCalc(); },
   jump(el){ const body=topBody(); const t=body && body.querySelector('#'+el.dataset.to); if(!t) return; const smooth = !REDUCE(); body.scrollTo({top:Math.max(0,t.offsetTop-12), behavior:smooth?'smooth':'auto'}); },
   'new-build'(el){ if(S.readonly) return; const b=newBuild(el.dataset.id); S.builds.set(b.id,b); touch(b,{render:false}); go({name:'build', id:b.id, edit:true}); },
   'toggle-edit'(){ if(S.sheets.length) closeAllSheets(); S.edit=!S.edit; resetEditState(); buzz(10); bumpEl(viewPage() && viewPage().fab); if(!S.edit){ const t=$('#f-title'); if(t) t.blur(); flushAll(); toast('저장했습니다'); } render(); },
@@ -2636,7 +2667,7 @@ function indexData(){
 }
 async function boot(hot){
   const ui = lsGet(LS_UI) || {}; if(ui.role) S.role = ui.role; if(ui.tree) S.treeOpen = true;
-  if(ui.lvl>=1 && ui.lvl<=18) S.calc.lvl = ui.lvl; if(ui.citems===false) S.calc.items = false; S.haptic = ui.haptic !== false;
+  if(ui.lvl>=1 && ui.lvl<=18) S.calc.lvl = ui.lvl; if(ui.citems===false) S.calc.items = false; if(ui.crunes===false) S.calc.runes = false; S.haptic = ui.haptic !== false;
   S.scale = [90,110,120].includes(ui.scale) ? ui.scale : 100; S.bsort = ui.bsort==='new' || ui.bsort==='name' ? ui.bsort : 'upd'; S.start = ['items','champs'].includes(ui.start) ? ui.start : 'builds'; S.tab = S.start; S.imap = ui.imap==='sr' ? 'sr' : 'aram';
   S.theme = ui.theme==='light' || ui.theme==='dark' ? ui.theme : 'system'; S.motion = ui.motion==='fast' || ui.motion==='off' ? ui.motion : 'normal'; S.wake = ui.wake===true;
   applyTheme(); applyScale(); if(S.wake) wakeSync();

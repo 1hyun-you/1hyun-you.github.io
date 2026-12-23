@@ -20,6 +20,7 @@
   - `tools/item_calc.py` = 아이템 설명 세부 수치(CommunityDragon 게임 원본 계산식). build_data.py가 호출, 받기 실패·해석 실패 아이템은 기존 문구 유지. 단독 실행: `python3 tools/item_calc.py data.json [캐시폴더]`
   - `tools/skill_extra.py` = 스킬 상세 수치 줄(skills.json의 `x`, 화면 `.skx`). 범위: 소환수 능력치·치명타/적중 시 효과·최소/최대치와 조건. 미니언·몬스터·구조물, 사용 규칙·판정, 용어 설명은 사용자 요청으로 제외
   - 레벨별 값: skills.json 수치 칸의 `data-l`(1~18레벨 값, 직선이면 양 끝 2개)을 앱 `parseCalc`·`calcText`가 현재 레벨·빌드 능력치로 계산해 `= 결과` 표시. `reserveCalc`가 레벨 조절 시 줄 밀림 방지
+  - `tools/effects.py` = 능력치 계산용 아이템·룬 고유 효과(`fx`, 최대 중첩 기준). 갱신 시 출력의 `fx_missing`이 비어 있는지 확인. 제외(사용자 결정): 폭풍의 결집·절대 집중, 최대치 없는 중첩, 전투 중 일시 효과. 스킬의 `cc`=이동 불가 효과(제국의 명령), `nh`=스킬 가속 미적용
   - CommunityDragon(raw.communitydragon.org)은 사용자 계정 설정(기능 → 추가 허용 도메인)에 등록됨
   - `tests/` = Playwright 시험 묶음 (아래 6항)
 

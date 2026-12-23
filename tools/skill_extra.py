@@ -314,6 +314,13 @@ def enrich(skill_out, clean, fmt_value, cache_dir=None, log=print):
         for s in sks:
             i = "QWER".find(s.get("k"))
             path = root.get("mCharacterPassiveSpell") if s.get("k") == "P" else paths[i] if 0 <= i < len(paths) else None
+            tags = ((b.get(path) or {}).get("mSpell") or {}).get("mSpellTags") or [] if path else []
+            s.pop("cc", None)
+            s.pop("nh", None)
+            if i >= 0 and {"Trait_ImmobilizingCCSpell", "Trait_ImmobilizingCCAbility"} & set(tags):
+                s["cc"] = 1   # 이동 불가 효과 스킬 (게임 공식 분류, 제국의 명령 대상)
+            if i >= 0 and "Trait_NotBenefitFromHaste" in tags:
+                s["nh"] = 1   # 스킬 가속이 적용되지 않는 스킬
             own = level_tables((b.get(path) or {}).get("mSpell") or {}, crit) if path else []
             for f in ("tt", "x"):
                 if s.get(f):

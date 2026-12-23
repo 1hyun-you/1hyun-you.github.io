@@ -768,6 +768,13 @@ out = {
     "runes": {"styles": styles, "r": runes, "shards": shard_info, "shardRows": shard_rows},
     "spells": spells, "sheets": sheets, "aramSrc": aram_src,
 }
+# 능력치 계산용 아이템·룬 고유 효과 값
+try:
+    import effects
+    fx_missing = effects.enrich(items, runes, os.environ.get("ITEM_CALC_CACHE"))
+except Exception as ex:
+    fx_missing = ["전체"]
+    print(f"[effects] 건너뜀: {ex}")
 # 내용 지문: 날짜·버전이 같아도 내용이 바뀌면 값이 달라져 폰에 저장된 예전 데이터를 확실히 교체
 # 패시브·'?' 스킬 세부 수치 (CommunityDragon 게임 원본 계산식, 받기 실패 시 기존 설명 유지)
 try:
@@ -808,5 +815,5 @@ print(json.dumps({
     "runes": len(runes), "spells": len(spells), "skills_fully_resolved": resolved, "skills_partial": unresolved,
     "aram_champions": len(aram), "aram_source_patch": aram_src or "없음", "aram_untranslated": sorted(set(aram_missing)),
     "cd_version": cd_version or "없음", "item_numbers": n_item_calc, "passive_numbers": n_passive_calc, "skill_q_numbers": n_skill_calc,
-    "skill_extra": n_skill_extra,
+    "skill_extra": n_skill_extra, "fx_missing": fx_missing,
 }, ensure_ascii=False))
